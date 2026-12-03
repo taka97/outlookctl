@@ -18,6 +18,7 @@ from .utils import (
     all_day_range,
     folder_item_type,
     insert_into_html_body,
+    jet_date_string,
     select_stores,
     to_local_iso,
     split_store_prefix,
@@ -2113,6 +2114,19 @@ def list_events(
     yield from list_events_from_folder(calendar, start_date, end_date, count)
 
 
+def _short_date_pattern() -> str:
+    """Windows short-date pattern (sShortDate) of the current user, e.g. 'dd/MM/yyyy'."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Control Panel\International") as key:
+            value, _ = winreg.QueryValueEx(key, "sShortDate")
+        if value:
+            return value
+    except OSError:
+        pass
+    return "M/d/yyyy"
+
+
 def list_events_from_folder(
     folder,
     start_date: datetime,
@@ -2137,9 +2151,10 @@ def list_events_from_folder(
     items.IncludeRecurrences = True
     items.Sort("[Start]")
 
-    # Build date filter
-    start_str = start_date.strftime("%m/%d/%Y %H:%M %p")
-    end_str = end_date.strftime("%m/%d/%Y %H:%M %p")
+    # Build date filter in the Windows short-date format Outlook parses it with
+    pattern = _short_date_pattern()
+    start_str = jet_date_string(start_date, pattern)
+    end_str = jet_date_string(end_date, pattern)
 
     restriction = f"[Start] >= '{start_str}' AND [Start] <= '{end_str}'"
 
@@ -2163,7 +2178,11 @@ def list_events_from_folder(
             else:
                 item_start_naive = item_start
 
-            if item_start_naive < start_date or item_start_naive > end_date:
+            if item_start_naive > end_date:
+                # Items are sorted by Start: nothing later can match, and an
+                # unrestricted collection with recurrences never ends.
+                break
+            if item_start_naive < start_date:
                 continue
 
             yield extract_event_summary(item)

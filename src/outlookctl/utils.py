@@ -145,6 +145,33 @@ def to_local_iso(value) -> str:
         return wall_clock.isoformat()
 
 
+_SHORT_DATE_TOKEN = re.compile(r"'[^']*'|y+|M+|d+")
+
+
+def jet_date_string(value: datetime, short_date_pattern: str) -> str:
+    """
+    Format a datetime for an Outlook Jet ``Restrict`` filter (``[Start] >= '...'``).
+
+    Outlook parses the date in a Jet filter with the Windows short-date format,
+    so a hard-coded ``%m/%d/%Y`` turns 03/12 into 12 March on a dd/MM/yyyy
+    machine. ``short_date_pattern`` is the Windows ``sShortDate`` pattern
+    (e.g. ``dd/MM/yyyy``, ``M/d/yyyy``, ``yyyy-MM-dd``). The time is written
+    as 24-hour ``HH:MM``, which Jet accepts without locale AM/PM designators.
+    """
+    def replace(match: re.Match) -> str:
+        token = match.group(0)
+        if token.startswith("'"):
+            return token[1:-1]
+        letter, size = token[0], len(token)
+        if letter == "y":
+            return f"{value.year % 100:02d}" if size == 2 else f"{value.year:04d}"
+        number = value.month if letter == "M" else value.day
+        return f"{number:02d}" if size >= 2 else str(number)
+
+    date_part = _SHORT_DATE_TOKEN.sub(replace, short_date_pattern)
+    return f"{date_part} {value:%H:%M}"
+
+
 FOLDER_ITEM_TYPES = {
     0: "mail",
     1: "calendar",
