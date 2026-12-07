@@ -8,6 +8,7 @@ import argparse
 import functools
 import json
 import sys
+from pathlib import Path
 from datetime import datetime
 from typing import Optional, Callable
 
@@ -689,6 +690,86 @@ def cmd_forward(args: argparse.Namespace) -> None:
 # =============================================================================
 # Contact Group Commands
 # =============================================================================
+
+
+# =============================================================================
+# Rule Commands
+# =============================================================================
+
+
+def _require_confirm(args: argparse.Namespace, what: str) -> None:
+    if args.confirm != "YES":
+        raise ValueError(f"{what} requires --confirm YES.")
+
+
+@handle_outlook_errors("RULES_ERROR")
+def cmd_rules_list(args: argparse.Namespace) -> None:
+    """List rules with their conditions, actions and problems (e.g. missing folders)."""
+    from .rules_com import list_rules
+    store, rules = list_rules(get_outlook_app(), args.store)
+    if args.problems_only:
+        rules = [r for r in rules if r["problems"]]
+    output_json({"version": "1.0", "store": store, "rules": rules}, args.output)
+
+
+@handle_outlook_errors("RULES_ERROR")
+def cmd_rules_export(args: argparse.Namespace) -> None:
+    """Write the rules to a JSON file that `rules apply` can read back."""
+    from .rules_com import list_rules
+    store, rules = list_rules(get_outlook_app(), args.store)
+    spec = {
+        "version": "1.0",
+        "store": store,
+        "rules": [
+            {k: r[k] for k in ("name", "enabled", "conditions", "exceptions", "actions")}
+            for r in rules
+        ],
+    }
+    Path(args.out).write_text(json.dumps(spec, indent=2, ensure_ascii=False), encoding="utf-8")
+    broken = [r["name"] for r in rules if r["problems"] or r.get("unsupported")]
+    output_json({
+        "version": "1.0", "store": store, "file": str(Path(args.out).resolve()),
+        "exported": len(rules), "needs_attention": broken,
+    }, args.output)
+
+
+@handle_outlook_errors("RULES_ERROR")
+def cmd_rules_apply(args: argparse.Namespace) -> None:
+    """Create/update rules from a JSON file; dry run unless --confirm YES."""
+    from .rule_spec import normalize_rule_file
+    from .rules_com import apply_rules
+    try:
+        data = json.loads(Path(args.file).read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError) as e:
+        raise ValueError(f"Cannot read rules file {args.file}: {e}")
+    desired = normalize_rule_file(data)
+    result = apply_rules(get_outlook_app(), desired, args.store, confirm=args.confirm == "YES")
+    if not result["applied"] and not result.get("error"):
+        result["message"] = "Dry run: nothing changed. Re-run with --confirm YES to apply."
+    output_json({"version": "1.0", **result}, args.output)
+    if result.get("error"):
+        sys.exit(1)
+
+
+@handle_outlook_errors("RULES_ERROR")
+def cmd_rules_set_enabled(args: argparse.Namespace) -> None:
+    """Enable or disable one rule."""
+    from .rules_com import set_rule_enabled
+    enabled = args.rules_command == "enable"
+    _require_confirm(args, f"{'Enabling' if enabled else 'Disabling'} a rule")
+    rule = set_rule_enabled(get_outlook_app(), args.name, enabled, args.store)
+    output_json({"version": "1.0", "rule": rule}, args.output)
+
+
+@handle_outlook_errors("RULES_ERROR")
+def cmd_rules_run(args: argparse.Namespace) -> None:
+    """Run a rule now on the messages already in a folder."""
+    from .rules_com import run_rule
+    _require_confirm(args, "Running a rule (it moves/changes existing mail)")
+    outlook = get_outlook_app()
+    folder, _info = resolve_folder(outlook, args.folder)
+    result = run_rule(outlook, args.name, folder, args.include_subfolders, args.store)
+    output_json({"version": "1.0", **result}, args.output)
 
 
 def _parse_members(value: Optional[str]) -> list[str]:
@@ -1626,6 +1707,50 @@ def create_parser() -> argparse.ArgumentParser:
     add_group_command("add", "Add members to a contact group", cmd_group_add, members="required")
     add_group_command("remove", "Remove members from a contact group", cmd_group_remove, members="required")
     add_group_command("delete", "Delete a contact group (to Deleted Items)", cmd_group_delete, confirm=True)
+
+    # =========================================================================
+    # Rules subcommand
+    # =========================================================================
+    rules_parser = subparsers.add_parser(
+        "rules", help="Mail rules: list, export, apply from JSON, enable/disable, run"
+    )
+    rules_subparsers = rules_parser.add_subparsers(dest="rules_command", help="Rule commands")
+
+    def add_rules_command(name, help_text, func):
+        p = rules_subparsers.add_parser(name, help=help_text)
+        p.add_argument(
+            "--store",
+            help="Store holding the rules (default: the session's default data file)",
+        )
+        p.add_argument(
+            "--output", choices=["json", "text"], default="json",
+            help="Output format (default: json)"
+        )
+        p.set_defaults(func=func)
+        return p
+
+    p = add_rules_command("list", "List rules; broken targets show under 'problems'", cmd_rules_list)
+    p.add_argument("--problems-only", action="store_true", help="Only rules that have problems")
+
+    p = add_rules_command("export", "Save rules to a JSON file (folders by path)", cmd_rules_export)
+    p.add_argument("--out", required=True, help="JSON file to write")
+
+    p = add_rules_command(
+        "apply", "Create/update rules from a JSON file (dry run unless --confirm YES)", cmd_rules_apply
+    )
+    p.add_argument("--file", required=True, help="Rules JSON file (same format as export)")
+    p.add_argument("--confirm", help="YES to write the changes")
+
+    for verb in ("enable", "disable"):
+        p = add_rules_command(verb, f"{verb.capitalize()} a rule", cmd_rules_set_enabled)
+        p.add_argument("--name", required=True, help="Rule name")
+        p.add_argument("--confirm", help="Must be YES")
+
+    p = add_rules_command("run", "Run a rule now on mail already in a folder", cmd_rules_run)
+    p.add_argument("--name", required=True, help="Rule name")
+    p.add_argument("--folder", default="inbox", help="Folder spec (default: inbox; by-path:... works)")
+    p.add_argument("--include-subfolders", action="store_true", help="Also process subfolders")
+    p.add_argument("--confirm", help="Must be YES")
 
     # =========================================================================
     # Calendar subcommand

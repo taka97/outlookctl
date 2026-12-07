@@ -67,6 +67,18 @@ outlookctl doctor
 | `contacts group remove` | Remove members from a group |
 | `contacts group delete` | Delete a group (to Deleted Items, needs `--confirm YES`) |
 
+### Rule Commands
+
+| Command | Description |
+|---------|-------------|
+| `rules list` | List rules; broken move/copy targets show under `problems` |
+| `rules export --out rules.json` | Back up rules as JSON (folders by `store/Inbox/Sub` path) |
+| `rules apply --file rules.json` | Create/update rules by name; dry run unless `--confirm YES` |
+| `rules enable` / `rules disable --name N` | Turn a rule on/off (`--confirm YES`) |
+| `rules run --name N [--folder F]` | Run a rule on existing mail (`--confirm YES`) |
+
+Always run `rules apply` without `--confirm` first and show the plan to the user.
+
 ### Calendar Commands
 
 | Command | Description |

@@ -130,6 +130,24 @@ uv run python -m outlookctl.cli calendar create --subject "Focus Time" --start "
 | `contacts group remove` | Remove members from a group |
 | `contacts group delete` | Delete a group (to Deleted Items, needs `--confirm YES`) |
 
+### Rule Commands
+
+| Command | Description |
+|---------|-------------|
+| `rules list` | List rules; a move/copy target that no longer exists shows under `problems` (`--problems-only`) |
+| `rules export --out rules.json` | Save rules to JSON; folders are stored as `store/Inbox/Sub` paths |
+| `rules apply --file rules.json` | Create/update rules by name; dry run unless `--confirm YES` |
+| `rules enable` / `rules disable --name N` | Turn one rule on/off (needs `--confirm YES`) |
+| `rules run --name N [--folder F]` | Run a rule on mail already in a folder (needs `--confirm YES`) |
+
+Outlook keeps client rules in the default data file, so `--store` defaults to it.
+Because folders are saved by path, an exported file can rebuild the rules after a
+mail server move, once the folders exist again. Supported conditions: `subject`,
+`body`, `body_or_subject`, `message_header`, `sender_address`, `recipient_address`,
+`category`, `has_attachment`, `only_to_me`, `to_me` (also as `exceptions`).
+Actions: `move_to`, `copy_to`, `category`, `delete`, `stop`. Other parts Outlook
+reports are listed as `unsupported` and left untouched by `apply`.
+
 ### Recipients
 
 - Addresses are cleaned before use: wrapping quotes (`'a@b.com'`) and `Name <a@b.com>` wrappers are removed, duplicates dropped.
