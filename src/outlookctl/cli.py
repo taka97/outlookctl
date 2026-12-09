@@ -848,6 +848,58 @@ def cmd_group_delete(args: argparse.Namespace) -> None:
     )
 
 
+def _contact_values(args: argparse.Namespace, name_attr: str, email_attr: str) -> dict:
+    return {
+        "name": getattr(args, name_attr), "email": getattr(args, email_attr),
+        "email2": args.email2, "email3": args.email3, "company": args.company,
+        "job_title": args.job_title, "mobile": args.mobile,
+        "business_phone": args.business_phone, "notes": args.notes,
+    }
+
+
+@handle_outlook_errors("CONTACT_ERROR")
+def cmd_contact_list(args: argparse.Namespace) -> None:
+    """List contacts (default store; --query filters)."""
+    from .contacts_com import list_contacts
+    contacts = list_contacts(get_outlook_app(), args.query, args.store, args.all_stores)
+    output_json({"version": "1.0", "count": len(contacts), "contacts": contacts}, args.output)
+
+
+@handle_outlook_errors("CONTACT_ERROR")
+def cmd_contact_show(args: argparse.Namespace) -> None:
+    """Show one contact, notes included."""
+    from .contacts_com import get_contact
+    contact = get_contact(get_outlook_app(), args.name, args.email, args.store, args.all_stores)
+    output_json({"version": "1.0", "contact": contact}, args.output)
+
+
+@handle_outlook_errors("CONTACT_ERROR")
+def cmd_contact_create(args: argparse.Namespace) -> None:
+    """Create a contact."""
+    from .contacts_com import create_contact
+    values = _contact_values(args, "name", "email")
+    if args.append_notes:
+        values["notes"] = "\r\n".join(v for v in (values["notes"], args.append_notes) if v)
+    contact = create_contact(get_outlook_app(), values, args.store)
+    output_json(
+        {"version": "1.0", "message": f"Contact created on store '{contact['store']}'",
+         "contact": contact},
+        args.output,
+    )
+
+
+@handle_outlook_errors("CONTACT_ERROR")
+def cmd_contact_update(args: argparse.Namespace) -> None:
+    """Update a contact picked by --name / --email."""
+    from .contacts_com import update_contact
+    contact, changed = update_contact(
+        get_outlook_app(), args.name, args.email,
+        _contact_values(args, "new_name", "new_email"), args.append_notes,
+        args.store, args.all_stores,
+    )
+    output_json({"version": "1.0", "changed": changed, "contact": contact}, args.output)
+
+
 # =============================================================================
 # Calendar Commands
 # =============================================================================
@@ -1708,6 +1760,48 @@ def create_parser() -> argparse.ArgumentParser:
     add_group_command("remove", "Remove members from a contact group", cmd_group_remove, members="required")
     add_group_command("delete", "Delete a contact group (to Deleted Items)", cmd_group_delete, confirm=True)
 
+    def add_contact_command(name, help_text, func):
+        p = contacts_subparsers.add_parser(name, help=help_text)
+        scope = p.add_mutually_exclusive_group()
+        scope.add_argument("--store", help="Store display name (default: the default store)")
+        if name != "create":
+            scope.add_argument("--all-stores", action="store_true", help="Look in every store")
+        p.add_argument(
+            "--output", choices=["json", "text"], default="json",
+            help="Output format (default: json)"
+        )
+        p.set_defaults(func=func)
+        return p
+
+    def add_contact_fields(p, name_flag, email_flag, name_required=False):
+        p.add_argument(name_flag, required=name_required, help="Full name")
+        p.add_argument(email_flag, help="Email (the address used for sending)")
+        p.add_argument("--email2", help="Email 2 (shows in autocomplete/address book)")
+        p.add_argument("--email3", help="Email 3 (shows in autocomplete/address book)")
+        p.add_argument("--company", help="Company")
+        p.add_argument("--job-title", help="Job title")
+        p.add_argument("--mobile", help="Mobile phone")
+        p.add_argument("--business-phone", help="Business phone")
+        p.add_argument("--notes", help="Notes; replaces existing notes (never used for sending)")
+        p.add_argument("--append-notes", help="Add a line to the notes, keeping existing ones")
+
+    p = add_contact_command("list", "List contacts (default store)", cmd_contact_list)
+    p.add_argument("--query", help="Substring filter on name, emails, company, notes")
+
+    p = add_contact_command("show", "Show one contact (by --name and/or --email)", cmd_contact_show)
+    p.add_argument("--name", help="Full name")
+    p.add_argument("--email", help="Any of the contact's emails")
+
+    p = add_contact_command("create", "Create a contact", cmd_contact_create)
+    add_contact_fields(p, "--name", "--email", name_required=True)
+
+    p = add_contact_command(
+        "update", "Update a contact picked by --name and/or --email", cmd_contact_update
+    )
+    p.add_argument("--name", help="Pick by full name")
+    p.add_argument("--email", help="Pick by any of the contact's emails")
+    add_contact_fields(p, "--new-name", "--new-email")
+
     # =========================================================================
     # Rules subcommand
     # =========================================================================
@@ -2026,7 +2120,7 @@ def main() -> None:
     if args.command == "contacts" and not args.contacts_command:
         parser.parse_args(["contacts", "-h"])
         sys.exit(1)
-    if args.command == "contacts" and not args.group_command:
+    if args.command == "contacts" and args.contacts_command == "group" and not args.group_command:
         parser.parse_args(["contacts", "group", "-h"])
         sys.exit(1)
 

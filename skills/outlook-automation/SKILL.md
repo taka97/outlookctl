@@ -56,6 +56,17 @@ outlookctl doctor
 | `forward` | Create a forward draft |
 | `attachments save` | Save attachments to disk |
 
+### Contact Commands
+
+| Command | Description |
+|---------|-------------|
+| `contacts list` | List contacts (default store; `--query` filters name, emails, company, notes) |
+| `contacts show` | Show one contact by `--name` and/or `--email` |
+| `contacts create` | Create a contact (`--name` required; `--email`, `--email2/3`, `--company`, `--job-title`, `--mobile`, `--business-phone`, `--notes`) |
+| `contacts update` | Pick by `--name`/`--email`; change with `--new-name`, `--new-email`, other fields; `--notes` replaces, `--append-notes` adds a line |
+
+Reference-only addresses (not for sending) belong in notes, not Email 2/3: those show in autocomplete.
+
 ### Contact Group Commands
 
 | Command | Description |

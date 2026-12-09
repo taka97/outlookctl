@@ -119,6 +119,21 @@ uv run python -m outlookctl.cli calendar create --subject "Focus Time" --start "
 | `calendar update` | Update an existing event |
 | `calendar delete` | Delete/cancel an event |
 
+### Contact Commands
+
+| Command | Description |
+|---------|-------------|
+| `contacts list` | List contacts (default store; `--query` filters name, emails, company, notes) |
+| `contacts show` | Show one contact by `--name` and/or `--email` (any of its three emails) |
+| `contacts create` | Create a contact: `--name`, `--email`, `--email2/3`, `--company`, `--job-title`, `--mobile`, `--business-phone`, `--notes` |
+| `contacts update` | Pick by `--name`/`--email`, change with `--new-name`, `--new-email` and the same fields; `--notes` replaces, `--append-notes` adds a line |
+
+Notes are never used for addressing. Keep a reference-only address there (not in Email 2/3, which show in autocomplete and the address book):
+
+```bash
+outlookctl contacts update --email an.nguyen@example.com --append-notes "Archive email: an.archive@example.com"
+```
+
 ### Contact Group Commands
 
 | Command | Description |
