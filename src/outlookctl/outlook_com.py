@@ -7,6 +7,7 @@ data extraction from Outlook objects.
 """
 
 import os
+import re
 import sys
 import subprocess
 import time
@@ -1049,6 +1050,21 @@ def search_messages(
 
 OL_FORMAT_PLAIN = 1
 
+_REPLY_PREFIX = re.compile(r"^\s*(re|aw|sv|tl|tr|antw|odp)\s*:", re.IGNORECASE)
+
+
+def reply_subject(original_subject: str, outlook_subject: str) -> str:
+    """
+    Subject for a reply, as the Outlook UI does it.
+
+    Over COM, Reply()/ReplyAll() always prepends "RE: ", even when the original
+    already starts with a reply prefix ("RE: RE: ..."). Keep the original then.
+    """
+    original_subject = original_subject or ""
+    if _REPLY_PREFIX.match(original_subject):
+        return original_subject
+    return outlook_subject
+
 
 def prepend_body(mail, body_text: str = None, body_html: str = None) -> None:
     """
@@ -1556,6 +1572,10 @@ def create_reply(
         prepend_body(reply, body_text=body_text, body_html=body_html)
         if subject:
             reply.Subject = subject
+        else:
+            fixed = reply_subject(str(original.Subject or ""), str(reply.Subject or ""))
+            if fixed != str(reply.Subject or ""):
+                reply.Subject = fixed
 
         unresolved = ensure_recipients_resolved(reply, allow_unresolved)
 
